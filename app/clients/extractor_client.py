@@ -20,7 +20,14 @@ class ExtractorClient(BaseClient):
     ):
         if timeout is None:
             timeout = settings.extractor_timeout_seconds
-        super().__init__(service_url=service_url, timeout=timeout)
+        super().__init__(
+            service_url=service_url,
+            timeout=timeout,
+            max_concurrent=10,  # Bulkhead: hasta 10 llamadas concurrentes al extractor
+            cb_failure_threshold=5,
+            cb_recovery_timeout=30.0,
+            cb_half_open_max_calls=3,
+        )
 
     async def extract_document(self, filename: str, pdf_bytes: bytes) -> dict[str, Any]:
         """Call the extractor's `/extract` endpoint (POST) using multipart/form-data.

@@ -20,7 +20,14 @@ class PersistenceClient(BaseClient):
     ):
         if timeout is None:
             timeout = settings.persistence_timeout_seconds
-        super().__init__(service_url=service_url, timeout=timeout)
+        super().__init__(
+            service_url=service_url,
+            timeout=timeout,
+            max_concurrent=8,  # Bulkhead: hasta 8 llamadas concurrentes a persistencia
+            cb_failure_threshold=5,
+            cb_recovery_timeout=30.0,
+            cb_half_open_max_calls=3,
+        )
 
     async def register_document(self, payload: dict[str, Any]) -> Any:
         """Create a new document record.
