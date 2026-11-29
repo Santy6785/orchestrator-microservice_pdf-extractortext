@@ -2,25 +2,29 @@
   orchestrator:
     build: .
     container_name: orchestrator
+    entrypoint: ["/entrypoint-consul.sh"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
-      - EXTRACTOR_SERVICE_URL=http://extractor
-      - PERSISTENCE_SERVICE_URL=http://persistence:8000
+      - EXTRACTOR_SERVICE_URL=${EXTRACTOR_SERVICE_URL:-http://extractor}
+      - PERSISTENCE_SERVICE_URL=${PERSISTENCE_SERVICE_URL:-http://persistence:8000}
+      - CONSUL_HTTP_ADDR=${CONSUL_HTTP_ADDR:-consul:8500}
+      - CONSUL_HTTP_TOKEN=${CONSUL_HTTP_TOKEN:-}
+      - SERVICE_NAME=${SERVICE_NAME:-orchestrator}
+      - SERVICE_PORT=${SERVICE_PORT:-8000}
+      - SERVICE_HEALTH_PATH=${SERVICE_HEALTH_PATH:-/api/v1/control/health}
+      - SERVICE_ID=${SERVICE_ID:-}
+      - HEALTH_INTERVAL=${HEALTH_INTERVAL:-10s}
+      - HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-2s}
+      - DEREGISTER_CRITICAL_AFTER=${DEREGISTER_CRITICAL_AFTER:-30s}
+      - TRAEFIK_TAGS_JSON=${TRAEFIK_TAGS_JSON:-}
     expose:
       - "8000"
     stop_signal: SIGTERM
     stop_grace_period: 20s
     networks:
-      - shared_network
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.orchestrator.rule=Host(`universidad.localhost`) && PathPrefix(`/api`)"
-      - "traefik.http.routers.orchestrator.entrypoints=https"
-      - "traefik.http.routers.orchestrator.tls=true"
-      - "traefik.http.routers.orchestrator.priority=20"
-      - "traefik.http.services.orchestrator.loadbalancer.server.port=8000"
-      - "traefik.http.services.orchestrator.loadbalancer.healthcheck.path=/api/v1/control/health"
-      - "traefik.http.services.orchestrator.loadbalancer.healthcheck.interval=10s"
-      - "traefik.http.services.orchestrator.loadbalancer.healthcheck.timeout=3s"
+      - pdf-extractortext_pdf-network
+    volumes:
+      - ./entrypoint-consul.sh:/entrypoint-consul.sh:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/control/health', timeout=8)"]
       interval: 30s
@@ -29,6 +33,6 @@
       retries: 3
 
 networks:
-  shared_network:
+  pdf-extractortext_pdf-network:
     external: true
     name: ${DOCKER_NETWORK_NAME:-pdf-extractortext_pdf-network}
