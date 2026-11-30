@@ -24,9 +24,18 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM python:3.12-slim AS runtime
 WORKDIR /app
 
+# Install curl required by entrypoint-consul.sh
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy the virtual environment from builder
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/app /app/app
+
+# Copy Consul entrypoint
+COPY entrypoint-consul.sh /app/entrypoint-consul.sh
+RUN chmod +x /app/entrypoint-consul.sh
 
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
@@ -41,4 +50,6 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
 STOPSIGNAL SIGTERM
 
 # Command to run the service
+# Register service in Consul and start the application
+ENTRYPOINT ["/app/entrypoint-consul.sh"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

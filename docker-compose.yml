@@ -2,7 +2,6 @@
   orchestrator:
     build: .
     container_name: orchestrator
-    entrypoint: ["/entrypoint-consul.sh"]
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       - EXTRACTOR_SERVICE_URL=${EXTRACTOR_SERVICE_URL:-http://extractor}
@@ -17,6 +16,13 @@
       - HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-2s}
       - DEREGISTER_CRITICAL_AFTER=${DEREGISTER_CRITICAL_AFTER:-30s}
       - TRAEFIK_TAGS_JSON=${TRAEFIK_TAGS_JSON:-}
+      - CONSUL_HTTP_ADDR=consul:8500
+      - SERVICE_NAME=orchestrator
+      - SERVICE_PORT=8000
+      - SERVICE_HEALTH_PATH=/api/v1/control/health
+      - HEALTH_INTERVAL=10s
+      - HEALTH_TIMEOUT=2s
+      - CONSUL_HTTP_TOKEN=${CONSUL_HTTP_TOKEN:-}
     expose:
       - "8000"
     stop_signal: SIGTERM
