@@ -15,7 +15,7 @@ RUN uv sync --frozen --no-dev --no-editable
 # Minimal, patched runtime.
 FROM python:3.11-slim-bookworm AS runtime
 
-ENV PATH="/app/.venv/bin:/usr/local/bin:/usr/bin:/bin" \
+ENV PATH="/app/.venv/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
