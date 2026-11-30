@@ -1,4 +1,4 @@
-﻿services:
+services:
   orchestrator:
     build: .
     container_name: orchestrator
@@ -7,6 +7,10 @@
     environment:
       - EXTRACTOR_SERVICE_URL=${EXTRACTOR_SERVICE_URL:-http://extractor}
       - PERSISTENCE_SERVICE_URL=${PERSISTENCE_SERVICE_URL:-http://persistence:8000}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - EXTRACTOR_TIMEOUT_SECONDS=${EXTRACTOR_TIMEOUT_SECONDS:-30}
+      - PERSISTENCE_TIMEOUT_SECONDS=${PERSISTENCE_TIMEOUT_SECONDS:-5}
+      - HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-2}
       - CONSUL_HTTP_ADDR=${CONSUL_HTTP_ADDR:-consul:8500}
       - CONSUL_HTTP_TOKEN=${CONSUL_HTTP_TOKEN:-}
       - SERVICE_NAME=${SERVICE_NAME:-orchestrator}
@@ -19,6 +23,10 @@
       - TRAEFIK_TAGS_JSON=${TRAEFIK_TAGS_JSON:-}
     expose:
       - "8000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     stop_signal: SIGTERM
     stop_grace_period: 20s
     networks:

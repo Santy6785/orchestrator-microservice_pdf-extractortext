@@ -163,3 +163,6 @@ MIT License – see `LICENSE` file.
 ```text
 persistencia → extractor → orquestador → front
 ```
+## Security scanning
+
+See [docs/seguridad.md](docs/seguridad.md) for local Grype, Syft and Gitleaks scans, SBOM generation, vulnerability gates and time-bounded exceptions.
