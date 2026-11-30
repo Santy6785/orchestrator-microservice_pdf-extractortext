@@ -67,6 +67,7 @@ Las excepciones se mantienen únicamente en `security/exceptions.json`. Cada ent
 - `vulnerability`: identificador CVE/GHSA.
 - `package`: nombre del paquete afectado.
 - `reason`: justificación concreta y mitigación/plan de remediación.
+- `owner`: usuario GitHub responsable de revisar y renovar o retirar la excepción.
 - `expires_on`: fecha ISO `YYYY-MM-DD`.
 
 Ejemplo de estructura (no es una excepción activa):
@@ -78,13 +79,14 @@ Ejemplo de estructura (no es una excepción activa):
       "vulnerability": "CVE-YYYY-NNNN",
       "package": "nombre-paquete",
       "reason": "Motivo, alcance y ticket de remediación",
+      "owner": "usuario-github-responsable",
       "expires_on": "YYYY-MM-DD"
     }
   ]
 }
 ```
 
-El vencimiento debe ser una fecha futura y estar como máximo a 90 días del día de validación. No se aceptan entradas vencidas, duplicadas ni plazos superiores a 90 días. No agregues excepciones para evitar investigar un hallazgo.
+El vencimiento debe ser una fecha futura y estar como máximo a 90 días del día de validación. No se aceptan entradas vencidas, duplicadas, sin owner asignado ni plazos superiores a 90 días. No agregues excepciones para evitar investigar un hallazgo.
 
 Después de editar el JSON:
 
@@ -94,6 +96,18 @@ python scripts/security_exceptions.py --check
 ```
 
 El script genera `.grype.yaml`; no lo edites manualmente. CI ejecuta `--check` y falla si el archivo falta, está desincronizado o alguna excepción incumple la política. Al renovar, documentá el motivo actualizado y establecé una nueva fecha de vencimiento de hasta 90 días.
+
+## Línea base verificada localmente
+
+Validación Docker local reportada para esta rama (30/11/2026):
+
+- **0 hallazgos bloqueantes** en la imagen y en `uv.lock`, según los gates configurados (Critical sin fix y High con fix).
+- La única dependencia Python con corrección disponible fue `opentelemetry-api`; se actualizó de `1.45.1` a `1.45.2` para cerrar `GHSA-mf5v-w3w3-f6cg` (Medium).
+- **0 secretos detectados** por Gitleaks en los **71 commits** revisados.
+- SBOM CycloneDX de la imagen generado: **1,35 MB**.
+- Las excepciones activas corresponden a hallazgos Critical marcados como `won't fix` en Debian 12; tienen owner y vencimiento explícitos y no eliminan otros hallazgos del gate.
+
+Estos resultados son la línea base de la ejecución local comunicada para esta rama; CI volverá a ejecutar los escaneos y los resultados pueden variar con la actualización de feeds.
 
 ## Flujo de remediación
 
