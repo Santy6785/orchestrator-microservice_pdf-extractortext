@@ -31,7 +31,7 @@ def load_exceptions() -> list[dict[str, Any]]:
     seen: set[tuple[str, str]] = set()
     for index, item in enumerate(exceptions):
         prefix = f"exceptions[{index}]"
-        required = {"vulnerability", "package", "reason", "expires_on"}
+        required = {"vulnerability", "package", "reason", "owner", "expires_on"}
         if not isinstance(item, dict) or set(item) != required:
             raise ValueError(f"{prefix} debe contener exactamente {sorted(required)}.")
         for key in required:
@@ -66,6 +66,7 @@ def render(exceptions: list[dict[str, Any]]) -> str:
         lines.extend(
             [
                 f"  # Reason: {item['reason']}",
+                f"  # Owner: {item['owner']}",
                 f"  # Expires: {item['expires_on']} (maximum lifetime: {MAX_DAYS} days)",
                 f"  - vulnerability: {json.dumps(item['vulnerability'], ensure_ascii=False)}",
                 "    package:",
