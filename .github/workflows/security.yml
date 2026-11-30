@@ -1,0 +1,104 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  security:
+    name: Container and dependency security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history for Gitleaks)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate exception policy
+        run: python scripts/security_exceptions.py --check
+
+      - name: Build Orchestrator image
+        run: docker build --pull -t orchestrator:ci .
+
+      - name: Prepare report directory
+        run: mkdir -p security-reports
+
+      - name: Generate image SBOMs (CycloneDX and SPDX)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work anchore/syft:latest orchestrator:ci -o cyclonedx-json=security-reports/image.cdx.json -o spdx-json=security-reports/image.spdx.json
+
+      - name: Generate source/dependency SBOMs (CycloneDX and SPDX)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work anchore/syft:latest dir:. -o cyclonedx-json=security-reports/source.cdx.json -o spdx-json=security-reports/source.spdx.json
+
+      - name: Grype image reports (JSON and SARIF)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work anchore/grype:latest orchestrator:ci --config .grype.yaml -o json --file security-reports/image.grype.json
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work anchore/grype:latest orchestrator:ci --config .grype.yaml -o sarif --file security-reports/image.grype.sarif
+
+      - name: Grype Python dependency reports (JSON and SARIF)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work anchore/grype:latest dir:. --config .grype.yaml -o json --file security-reports/dependencies.grype.json
+          docker run --rm -v "$PWD:/work" -w /work anchore/grype:latest dir:. --config .grype.yaml -o sarif --file security-reports/dependencies.grype.sarif
+
+      - name: Block Critical vulnerabilities (fixed or unfixed)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work anchore/grype:latest orchestrator:ci --config .grype.yaml --fail-on critical
+          docker run --rm -v "$PWD:/work" -w /work anchore/grype:latest dir:. --config .grype.yaml --fail-on critical
+
+      - name: Block High vulnerabilities when a fix is available
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work anchore/grype:latest orchestrator:ci --config .grype.yaml --only-fixed --fail-on high
+          docker run --rm -v "$PWD:/work" -w /work anchore/grype:latest dir:. --config .grype.yaml --only-fixed --fail-on high
+
+      - name: Export image filesystem for secret scanning
+        run: |
+          container_id="$(docker create orchestrator:ci)"
+          mkdir -p security-reports/image-rootfs
+          docker export "$container_id" | tar -xf - -C security-reports/image-rootfs
+          docker rm "$container_id"
+
+      - name: Gitleaks history scan (redacted)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:latest git . --redact --report-format json --report-path security-reports/gitleaks-history.json
+
+      - name: Gitleaks image filesystem scan (redacted)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:latest dir security-reports/image-rootfs --redact --report-format json --report-path security-reports/gitleaks-image.json
+
+      - name: Upload image SARIF to Code Scanning
+        if: always() && hashFiles('security-reports/image.grype.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: security-reports/image.grype.sarif
+          category: grype-image
+
+      - name: Upload dependency SARIF to Code Scanning
+        if: always() && hashFiles('security-reports/dependencies.grype.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: security-reports/dependencies.grype.sarif
+          category: grype-python-dependencies
+
+      - name: Upload security reports and SBOMs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orchestrator-security-reports
+          path: security-reports/
+          if-no-files-found: warn
+          retention-days: 30
