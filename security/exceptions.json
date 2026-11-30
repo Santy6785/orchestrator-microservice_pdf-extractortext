@@ -1,3 +1,25 @@
 {
-  "exceptions": []
+  "exceptions": [
+    {
+      "vulnerability": "CVE-2026-5450",
+      "package": "libc6",
+      "reason": "Debian 12: proveedor marca el hallazgo como won't fix. Excepción temporal limitada a este paquete de la imagen; revisar migración de base y reevaluar antes del vencimiento. Seguimiento: issue #57.",
+      "owner": "lautarobardaro",
+      "expires_on": "2027-02-28"
+    },
+    {
+      "vulnerability": "CVE-2026-5450",
+      "package": "libc-bin",
+      "reason": "Debian 12: proveedor marca el hallazgo como won't fix. Excepción temporal limitada a este paquete de la imagen; revisar migración de base y reevaluar antes del vencimiento. Seguimiento: issue #57.",
+      "owner": "lautarobardaro",
+      "expires_on": "2027-02-28"
+    },
+    {
+      "vulnerability": "CVE-2025-7458",
+      "package": "libsqlite3-0",
+      "reason": "Debian 12: proveedor marca el hallazgo como won't fix. Excepción temporal limitada a este paquete de la imagen; revisar migración de base y reevaluar antes del vencimiento. Seguimiento: issue #57.",
+      "owner": "lautarobardaro",
+      "expires_on": "2027-02-28"
+    }
+  ]
 }
