@@ -41,6 +41,8 @@ def load_exceptions() -> list[dict[str, Any]]:
         if identity in seen:
             raise ValueError(f"Excepción duplicada: {identity[0]} / {identity[1]}.")
         seen.add(identity)
+        if len(item["expires_on"]) != 10 or item["expires_on"][4:5] != "-" or item["expires_on"][7:8] != "-":
+            raise ValueError(f"{prefix}.expires_on debe usar YYYY-MM-DD.")
         try:
             expiry = date.fromisoformat(item["expires_on"])
         except ValueError as exc:
