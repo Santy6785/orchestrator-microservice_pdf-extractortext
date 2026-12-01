@@ -4,26 +4,21 @@
     container_name: orchestrator
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "25"]
     environment:
-      - EXTRACTOR_SERVICE_URL=${EXTRACTOR_SERVICE_URL:-http://extractor}
-      - PERSISTENCE_SERVICE_URL=${PERSISTENCE_SERVICE_URL:-http://persistence:8000}
-      - CONSUL_HTTP_ADDR=${CONSUL_HTTP_ADDR:-consul:8500}
-      - CONSUL_HTTP_TOKEN=${CONSUL_HTTP_TOKEN:-}
-      - SERVICE_NAME=${SERVICE_NAME:-orchestrator}
-      - SERVICE_PORT=${SERVICE_PORT:-8000}
-      - SERVICE_HEALTH_PATH=${SERVICE_HEALTH_PATH:-/api/v1/control/health}
-      - SERVICE_ID=${SERVICE_ID:-}
-      - HEALTH_INTERVAL=${HEALTH_INTERVAL:-10s}
-      - HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-2s}
-      - DEREGISTER_CRITICAL_AFTER=${DEREGISTER_CRITICAL_AFTER:-30s}
-      - TRAEFIK_TAGS_JSON=${TRAEFIK_TAGS_JSON:-}
-      - CONSUL_HTTP_ADDR=consul:8500
-      - SERVICE_NAME=orchestrator
-      - SERVICE_PORT=8000
-      - SERVICE_HEALTH_PATH=/api/v1/control/health
-      - HEALTH_INTERVAL=10s
-      - HEALTH_TIMEOUT=2s
-      - CONSUL_HTTP_TOKEN=${CONSUL_HTTP_TOKEN:-}
-      - INTERNAL_CONTROL_TOKEN=${INTERNAL_CONTROL_TOKEN}
+      EXTRACTOR_SERVICE_URL: ${EXTRACTOR_SERVICE_URL:-http://extractor:80}
+      PERSISTENCE_SERVICE_URL: ${PERSISTENCE_SERVICE_URL:-http://persistence:8000}
+
+      CONSUL_HTTP_ADDR: consul:8500
+      CONSUL_HTTP_TOKEN: ${CONSUL_HTTP_TOKEN:-}
+
+      SERVICE_NAME: orchestrator
+      SERVICE_PORT: "8000"
+      SERVICE_HEALTH_PATH: /api/v1/control/health
+      HEALTH_INTERVAL: 10s
+      HEALTH_TIMEOUT: 2s
+      DEREGISTER_CRITICAL_AFTER: ${DEREGISTER_CRITICAL_AFTER:-30s}
+
+      TRAEFIK_TAGS_JSON: ${TRAEFIK_TAGS_JSON:-[]}
+      INTERNAL_CONTROL_TOKEN: ${INTERNAL_CONTROL_TOKEN}
     expose:
       - "8000"
     stop_signal: SIGTERM
