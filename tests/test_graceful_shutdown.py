@@ -115,21 +115,18 @@ def test_resume_returns_409_during_shutdown():
         _reset_lifecycle()
 
 
-def test_lifespan_registers_signal_handlers():
-    """Verifica que el lifespan registra los manejadores de señal al arrancar."""
+def test_lifespan_starts_and_finishes_cleanly():
+    """Verifica que el lifespan arranca y finaliza sin instalar handlers de señal propios."""
     _reset_lifecycle()
+    app = create_app()
+    app.dependency_overrides[get_ingestion_service] = (
+        lambda: _DummyIngestionService()
+    )
     try:
-        with patch("app.main.register_signal_handlers") as mock_register:
-            app = create_app()
-            # lifespan se ejecuta al entrar al context manager de TestClient
-            with TestClient(app):
-                mock_register.assert_called_once()
-                # Verificar que se pasa el loop y un grace period
-                args, kwargs = mock_register.call_args
-                assert isinstance(args[0], asyncio.AbstractEventLoop)
-                assert "grace_period_seconds" in kwargs
-                assert kwargs["grace_period_seconds"] == 20.0
+        with TestClient(app):
+            assert mw.is_shutting_down() is False
     finally:
+        app.dependency_overrides = {}
         _reset_lifecycle()
 
 
@@ -307,11 +304,10 @@ def test_shutdown_endpoint_returns_409_if_signal_shutdown_started():
 
 
 def test_grace_period_coordination_with_docker():
-    """Coordinación entre grace period de la app y stop_grace_period de Docker."""
+    """Coordinación entre grace period del drenado del endpoint y stop_grace_period de Docker."""
     _reset_lifecycle()
     try:
         import app.api.v1.control_impl as ci
-        from app.core import signals as sig_mod
 
         from pathlib import Path
 
@@ -336,13 +332,9 @@ def test_grace_period_coordination_with_docker():
             f"Esperado stop_grace_period=20s, encontrado {stop_grace}s"
         )
 
-        # El grace de la app (endpoint y signal handler) debe ser <= stop_grace_period
+        # El grace de drenado del endpoint debe ser <= stop_grace_period
         # para que Docker no envíe SIGKILL antes de que la app termine su drenado.
         assert ci.GRACE_PERIOD_SECONDS <= stop_grace
-        assert sig_mod._drain_and_exit.__defaults__[0] <= stop_grace  # default 20.0
-
-        # Coherencia entre endpoint y signal handler.
-        assert ci.GRACE_PERIOD_SECONDS == sig_mod._drain_and_exit.__defaults__[0]
-        assert sig_mod._drain_and_exit.__defaults__[0] == 20.0
+        assert ci.GRACE_PERIOD_SECONDS == 20.0
     finally:
         _reset_lifecycle()

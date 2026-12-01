@@ -72,8 +72,6 @@ async def shutdown_endpoint(
     # Marca que el apagado está en curso para evitar que el SIGTERM que este
     # propio endpoint se envía a sí mismo dispare un segundo drenado vía
     # signal handler.
-    signals.mark_signal_shutdown_started()
-
     if not await middleware.set_shutting_down(True):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -86,6 +84,7 @@ async def shutdown_endpoint(
             },
         )
 
+    signals.mark_signal_shutdown_started()
     await middleware.set_pause(True)
 
     active = middleware.get_active_requests()

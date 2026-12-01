@@ -2,7 +2,7 @@
   orchestrator:
     build: .
     container_name: orchestrator
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "25"]
     environment:
       - EXTRACTOR_SERVICE_URL=${EXTRACTOR_SERVICE_URL:-http://extractor}
       - PERSISTENCE_SERVICE_URL=${PERSISTENCE_SERVICE_URL:-http://persistence:8000}
@@ -23,10 +23,11 @@
       - HEALTH_INTERVAL=10s
       - HEALTH_TIMEOUT=2s
       - CONSUL_HTTP_TOKEN=${CONSUL_HTTP_TOKEN:-}
+      - INTERNAL_CONTROL_TOKEN=${INTERNAL_CONTROL_TOKEN}
     expose:
       - "8000"
     stop_signal: SIGTERM
-    stop_grace_period: 20s
+    stop_grace_period: 35s
     networks:
       - pdf-extractortext_pdf-network
     volumes:

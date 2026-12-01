@@ -1,8 +1,6 @@
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-import asyncio
-
 from fastapi import FastAPI, HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -10,7 +8,6 @@ from fastapi.responses import JSONResponse
 import logging
 
 from app.core import logging as core_logging, middleware
-from app.core.signals import register_signal_handlers
 from app.api.v1 import documents, control
 from app.schemas.errors import ErrorResponse
 
@@ -19,14 +16,16 @@ core_logging.configure_logging()
 logger = logging.getLogger(__name__)
 
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Registra manejadores de señal al arrancar y cede el control al shutdown."""
-    loop = asyncio.get_event_loop()
-    register_signal_handlers(loop, grace_period_seconds=20.0)
-    logger.info("Signal handlers registered for graceful shutdown")
-    yield
-    logger.info("Orchestrator lifespan shutdown complete")
+    """Gestiona el ciclo de vida de los recursos de la aplicación."""
+    logger.info("Orchestrator startup complete")
+
+    try:
+        yield
+    finally:
+        logger.info("Orchestrator lifespan shutdown complete")
 
 
 # Mapeo de códigos de estado HTTP a códigos de error legibles por máquina.
