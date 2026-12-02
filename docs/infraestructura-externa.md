@@ -37,7 +37,9 @@ Los tokens ACL y las credenciales se proporcionan mediante variables de entorno/
 - Circuit Breaker: `NetworkErrorRatio() > 0.5 || ResponseCodeRatio(500, 600, 0, 600) > 0.5`, fallback de 10 segundos.
 - Bulkhead de Traefik (`InFlightReq`): máximo 10 solicitudes en vuelo para el router de Orchestrator.
 
-La configuración de los middlewares está incluida en los tags entregados por Consul a Traefik. La resiliencia de Traefik complementa los controles implementados dentro de Orchestrator; no los sustituye. Retry puede volver a enviar la solicitud ante errores de conexión; tener especial cuidado con operaciones no idempotentes porque un reintento podría repetir una operación cuyo resultado no llegó al cliente.
+La API de Traefik confirmó que los tres middlewares están habilitados y asociados a `orchestrator@consulcatalog`. Para Retry, la API informó `attempts=2` e `initialInterval=100ms`. **La configuración activa está comprobada; la ejecución efectiva de un reintento ante un fallo no quedó demostrada de forma concluyente.** Las pruebas dieron respuestas HTTP 200 durante desconexiones/pausas, pero no permitieron diferenciar un reintento de la selección directa de una réplica saludable. La validación funcional de Retry queda inconclusa y requerirá instrumentación de los intentos y marcas temporales.
+
+La resiliencia de Traefik complementa los controles implementados dentro de Orchestrator; no los sustituye. Retry puede volver a enviar la solicitud ante errores de conexión; tener especial cuidado con operaciones no idempotentes porque un reintento podría repetir una operación cuyo resultado no llegó al cliente.
 
 ## MongoDB
 
@@ -68,7 +70,7 @@ No se despliega Redis ni Dragonfly. La evaluación de Extractor concluyó que la
 - Al iniciar Persistence nuevamente, `/health/ready` respondió indicando conexión con MongoDB y la API pública respondió HTTP 200 con Orchestrator, Extractor y Persistence saludables.
 - Circuit Breaker: se observó bloqueo temporal del router (503 también en liveness) y recuperación posterior a 200 tras restaurar Persistence.
 - Bulkhead: de 12 solicitudes concurrentes, 10 llegaron a la aplicación y 2 fueron rechazadas con HTTP 429 y el mensaje `max connections reached: 10`.
-- Retry: se realizaron dos desconexiones breves de Orchestrator. Las peticiones terminaron en HTTP 200, pero no se registró con precisión el momento de envío respecto de la reconexión; por tanto, el funcionamiento del reintento no quedó demostrado de forma concluyente.
+- Retry: la API de Traefik mostró el middleware enabled, asociado al router, con 2 intentos y 100 ms de intervalo inicial. Una prueba adicional pausó la segunda réplica de Orchestrator; el GET de liveness respondió HTTP 200 (`{"orchestrator":"alive"}`) en 3,435 s, frente a un timeout configurado en el cliente de 3 s. Al reanudarla, ambas réplicas quedaron healthy. Este resultado no demuestra por sí solo que Traefik haya ejecutado un reintento; la prueba funcional queda inconclusa.
 - Balanceo de Orchestrator: con dos réplicas healthy, se enviaron 30 GET independientes con identificadores únicos. Las 30 respondieron HTTP 200 y los logs mostraron 15 solicitudes atendidas por cada instancia.
 - Balanceo de Extractor: con cinco réplicas, se enviaron 30 POST a través de Traefik; las 30 respondieron HTTP 200 y los logs mostraron 6 solicitudes atendidas por cada instancia.
 - Retirada de Extractor unhealthy: se pausó una de las cinco réplicas. Consul marcó su check HTTP como `critical` por timeout; durante la pausa, 10/10 solicitudes POST a través de Traefik respondieron HTTP 200.
