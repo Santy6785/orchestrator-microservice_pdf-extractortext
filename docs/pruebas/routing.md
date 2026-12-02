@@ -1,34 +1,35 @@
-# Pruebas de Routing (Traefik) - Microservicio Orquestador
+# Pruebas de Routing (Traefik) - Microservicio Orchestrator
 
-## Estado: Ejecutadas y verificadas
+## Estado: Routing básico y TLS verificados
 
 ### Routing por Host y PathPrefix
 
-**Resultado:** El routing funciona correctamente a través de Traefik + Consul Catalog.
+El router de Orchestrator se descubre a través de Consul Catalog y utiliza la regla `Host(`universidad.localhost`) && PathPrefix(`/api`)`, entrypoint HTTPS, TLS y backend en el puerto 8000.
 
-| URL probada | Código HTTP | Significado |
-|-------------|-------------|-------------|
-| `https://universidad.localhost/api/v1/control/health` | **200** | ✅ Routing OK |
+| URL probada | Código HTTP | Resultado |
+|---|---:|---|
+| `https://universidad.localhost/` | 200 | Frontend servido correctamente |
+| `https://universidad.localhost/health` | 200 | Health del Frontend |
+| `https://universidad.localhost/api/v1/control/health/live` | 200 | Liveness de Orchestrator |
+| `https://universidad.localhost/api/v1/control/health` | 200 | Readiness compuesta de Orchestrator, Extractor y Persistence |
 
-**Comando utilizado:**
-```bash
-docker exec consul curl -s -o /dev/null -w "%{http_code}" -H "Host: universidad.localhost" https://traefik:443/api/v1/control/health -k
-```
+### TLS
 
-## TLS
+**Estado:** Funcionando. Se comprobó el acceso HTTPS a `universidad.localhost` con `curl.exe -k`. Los certificados mkcert para `universidad.localhost` y wildcards `*.universidad.localhost` están configurados en Traefik.
 
-**Estado:** Funcionando. Los certificados mkcert para `universidad.localhost` y wildcards `*.universidad.localhost` están configurados en Traefik.
-
-## Prioridad de router
+### Prioridad de router
 
 | Router | Prioridad | Estado |
-|--------|-----------|--------|
-| Orchestrator | 20 | ✅ Verificado (ruta `/api` tiene prioridad sobre `/`) |
+|---|---:|---|
+| Orchestrator | 20 | Verificado para el prefijo `/api` |
+| Frontend | No documentada aquí | La ruta raíz respondió 200 |
 
-## Pruebas NO ejecutadas
+## Pruebas pendientes
 
 | Prueba | Estado | Motivo |
-|--------|--------|--------|
-| Balanceo de carga entre múltiples instancias | ❌ No ejecutado | Requiere múltiples réplicas en ejecución |
-| Routing tras eliminación de instancia | ❌ No ejecutado | Requiere detener instancia |
-| Routing tras reinicio de instancia | ❌ No ejecutado | Requiere detener instancia |
+|---|---|---|
+| Balanceo entre múltiples instancias de Orchestrator | Pendiente | No se ejecutó con varias réplicas |
+| Routing tras retirar una instancia unhealthy | Pendiente | No se validó con varias réplicas |
+| Reincorporación de una instancia al routing | Pendiente | No se midió en esta sesión |
+
+La prueba de resiliencia de Circuit Breaker y Bulkhead se documenta en [resiliencia.md](resiliencia.md).
