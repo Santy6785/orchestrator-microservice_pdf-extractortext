@@ -19,6 +19,7 @@
 | Circuit Breaker | **Validado** | Durante la caída de Persistence, readiness devolvió 503. Después de 8 consultas, también liveness recibió 503 a través de Traefik, consistente con el circuito abierto. Tras recuperar Persistence, las respuestas siguieron en 503 a los 12 s y volvieron a 200 luego de otros 12 s. |
 | Bulkhead | **Validado** | En 12 solicitudes concurrentes, 10 atravesaron el límite y llegaron a la aplicación (que respondió 409 por checksum duplicado); las otras 2 fueron rechazadas con 429 y el mensaje `max connections reached: 10`. |
 | Retry | **Inconcluso** | Durante dos intentos de desconexión breve de Orchestrator, el GET de liveness terminó en 200 y el contenedor quedó healthy. No se registró con precisión si la petición salió mientras el backend estaba desconectado ni si Traefik ejecutó un reintento. El 200 no prueba por sí solo el funcionamiento de Retry. |
+| Balanceo de carga | **Validado** | Con dos réplicas healthy, 30 GET independientes con `X-Request-ID` únicos respondieron HTTP 200. Los logs registraron 15 solicitudes en `orchestrator-1` y 15 en `orchestrator-2`. Tras reducir a una réplica, el endpoint público de readiness respondió HTTP 200. |
 
 ## Prueba de Circuit Breaker
 
@@ -64,4 +65,4 @@ Para cerrar esta validación se necesita una prueba instrumentada que registre e
 - No usar una respuesta 503 normal de readiness como evidencia aislada de Circuit Breaker; en esta prueba, la respuesta 503 adicional de liveness fue la señal que indicó que Traefik estaba bloqueando el router.
 - El Retry de Traefik y los reintentos de los clientes internos de Orchestrator son mecanismos distintos.
 - Los reintentos de solicitudes POST pueden repetir una operación si el backend alcanzó a procesarla antes de un fallo de red. Evitar pruebas con operaciones no idempotentes salvo que el escenario esté diseñado para ello.
-- No se probó balanceo entre varias réplicas ni retirada/reincorporación de instancias backend en esta sesión.
+- El balanceo de carga entre dos réplicas quedó validado; la exclusión automática de una instancia unhealthy y la validación concluyente de Retry permanecen pendientes.
