@@ -18,7 +18,7 @@
 |---|---|---|
 | Circuit Breaker | **Validado** | Durante la caída de Persistence, readiness devolvió 503. Después de 8 consultas, también liveness recibió 503 a través de Traefik, consistente con el circuito abierto. Tras recuperar Persistence, las respuestas siguieron en 503 a los 12 s y volvieron a 200 luego de otros 12 s. |
 | Bulkhead | **Validado** | En 12 solicitudes concurrentes, 10 atravesaron el límite y llegaron a la aplicación (que respondió 409 por checksum duplicado); las otras 2 fueron rechazadas con 429 y el mensaje `max connections reached: 10`. |
-| Retry | **Inconcluso** | Durante dos intentos de desconexión breve de Orchestrator, el GET de liveness terminó en 200 y el contenedor quedó healthy. No se registró con precisión si la petición salió mientras el backend estaba desconectado ni si Traefik ejecutó un reintento. El 200 no prueba por sí solo el funcionamiento de Retry. |
+| Retry | **Configurado; comportamiento no concluyente** | La API de Traefik mostró el middleware enabled, asociado al router de Orchestrator, con 2 intentos y 100 ms de intervalo inicial. En las pruebas de fallo las solicitudes terminaron en HTTP 200, pero no se pudo distinguir si Traefik reintentó o seleccionó directamente una réplica saludable. |
 | Balanceo de Orchestrator | **Validado** | Con dos réplicas healthy, 30 GET independientes con `X-Request-ID` únicos respondieron HTTP 200. Los logs registraron 15 solicitudes en `orchestrator-1` y 15 en `orchestrator-2`. |
 | Balanceo de Extractor | **Validado** | Con cinco réplicas, 30 POST a través de Traefik respondieron HTTP 200 y los logs registraron 6 solicitudes por instancia. |
 | Retirada de Extractor unhealthy | **Validado** | Se pausó `extractor-3`. Consul marcó su check HTTP como `critical` por timeout. Mientras tanto, 10/10 POST a través de Traefik respondieron HTTP 200. |
@@ -54,13 +54,27 @@ El 409 no es un rechazo del Bulkhead: confirma que la solicitud superó el middl
 
 ## Prueba de Retry
 
-Configuración declarada en Consul para el router de Orchestrator: dos intentos y un intervalo inicial de 100 ms.
+La configuración se comprobó consultando la API de Traefik a través de `https://traefik/api/http/middlewares`, con el Host `traefik.universidad.localhost`. La respuesta fue HTTP 200 y mostró:
 
-Se realizaron dos pruebas controladas desconectando brevemente el contenedor `orchestrator` de la red compartida y reconectándolo con su IP original. En ambas, el GET a `/api/v1/control/health/live` terminó en HTTP 200 y el contenedor quedó healthy.
+- `orchestrator-retry@consulcatalog`: estado `enabled`.
+- `attempts: 2`.
+- `initialInterval: 100ms`.
+- `usedBy: orchestrator@consulcatalog`.
 
-**Limitación:** el procedimiento usó una reconexión programada en paralelo y no guardó marcas temporales del instante exacto de envío de la petición frente al instante de reconexión. Por eso no se puede descartar que la petición haya llegado después de la reconexión. El resultado es compatible con Retry, pero la ejecución funcional queda **inconclusa**.
+Se ejecutó una prueba adicional con dos réplicas de Orchestrator:
 
-Para cerrar esta validación se necesita una prueba instrumentada que registre el momento del fallo, los intentos del middleware y la respuesta final (por ejemplo, logs DEBUG/observabilidad de Traefik o un backend de prueba que registre cada llegada). No se debe afirmar que Retry fue probado hasta contar con esa evidencia.
+1. Ambas réplicas estaban `healthy`.
+2. Se pausó `pdf-extractortext-microservice-orchestrator-2` mediante `docker pause`.
+3. Se envió un GET a `https://traefik/api/v1/control/health/live`, con Host `universidad.localhost`.
+4. La respuesta fue HTTP 200, cuerpo `{"orchestrator":"alive"}`, con tiempo medido de 3,435 segundos.
+5. El cliente tenía configurado un timeout de 3 segundos.
+6. Se reanudó la réplica con `docker unpause`; posteriormente, `docker compose ps` mostró las dos réplicas healthy.
+
+Una prueba concurrente anterior con una réplica pausada había producido 10 respuestas HTTP 200 y 10 timeouts de lectura. Por lo tanto, no se considera una prueba satisfactoria del mecanismo Retry.
+
+**Conclusión:** Retry está correctamente declarado, habilitado y asociado al router, pero estas pruebas no demuestran que Traefik haya ejecutado un segundo intento. La respuesta 200 durante la pausa también puede explicarse por la selección directa de la réplica saludable. El tiempo de 3,435 s, superior al timeout configurado en el cliente, tampoco permite atribuir el resultado a un reintento. Se clasifica la validación funcional de Retry como **inconclusa**, no como aprobada.
+
+Para demostrar el reintento en una futura iteración se necesita instrumentar los intentos (por ejemplo, logs DEBUG de Traefik o un backend de prueba que registre cada llegada) y correlacionarlos con marcas temporales del fallo y de la respuesta.
 
 ## Prueba de retirada y recuperación automática de Extractor
 
