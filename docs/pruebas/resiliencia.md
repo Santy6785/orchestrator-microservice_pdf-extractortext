@@ -1,43 +1,67 @@
-# Pruebas de Resiliencia - Microservicio Orquestador
+# Pruebas de resiliencia de Traefik y Orchestrator
 
-## Estado: No ejecutadas (requieren contenedores en ejecución)
+**Fecha de ejecución:** 2026-12-02  
+**Entorno:** Docker Compose local, red `pdf-extractortext_pdf-network`, Traefik + Consul Catalog.  
+**Alcance:** middlewares del router de Orchestrator descubiertos mediante tags de Consul. Estas pruebas no deben confundirse con los mecanismos internos de `app/clients/base.py`.
 
-Las pruebas de resiliencia NO se ejecutaron para evitar causar indisponibilidad de servicios utilizados por otros desarrolladores.
+## Configuración bajo prueba
 
-## Retry
+| Middleware | Configuración observada |
+|---|---|
+| Retry | `attempts=2`, `initialInterval=100ms` |
+| Circuit Breaker | `NetworkErrorRatio() > 0.5 || ResponseCodeRatio(500, 600, 0, 600) > 0.5`; `fallbackDuration=10s` |
+| Bulkhead (InFlightReq) | `amount=10` solicitudes en vuelo |
 
-**Estado:** Implementado en `app/clients/base.py`, no probado.
+## Resultados
 
-- `MAX_ATTEMPTS = 3`
-- `BACKOFF = (0.2, 0.5, 1.0)` segundos
-- Solo métodos idempotentes (GET/DELETE) reintentan 502/503/504
-- POST solo reintenta errores de transporte antes de enviar el cuerpo
-- Nunca reintenta 4xx
-- **No se reintentan operaciones POST indiscriminadamente** para evitar efectos secundarios duplicados
+| Funcionalidad | Resultado | Evidencia |
+|---|---|---|
+| Circuit Breaker | **Validado** | Durante la caída de Persistence, readiness devolvió 503. Después de 8 consultas, también liveness recibió 503 a través de Traefik, consistente con el circuito abierto. Tras recuperar Persistence, las respuestas siguieron en 503 a los 12 s y volvieron a 200 luego de otros 12 s. |
+| Bulkhead | **Validado** | En 12 solicitudes concurrentes, 10 atravesaron el límite y llegaron a la aplicación (que respondió 409 por checksum duplicado); las otras 2 fueron rechazadas con 429 y el mensaje `max connections reached: 10`. |
+| Retry | **Inconcluso** | Durante dos intentos de desconexión breve de Orchestrator, el GET de liveness terminó en 200 y el contenedor quedó healthy. No se registró con precisión si la petición salió mientras el backend estaba desconectado ni si Traefik ejecutó un reintento. El 200 no prueba por sí solo el funcionamiento de Retry. |
 
-## Circuit Breaker
+## Prueba de Circuit Breaker
 
-**Estado:** Implementado en `app/clients/base.py`, no probado.
+1. Confirmar que `GET https://universidad.localhost/api/v1/control/health` responde 200.
+2. Detener Persistence: `docker compose stop persistence`.
+3. Enviar 8 solicitudes GET a `/api/v1/control/health`, separadas aproximadamente 300 ms.
+4. Consultar `/api/v1/control/health/live`. Durante la prueba también respondió 503, aunque liveness en la aplicación no depende de Persistence; esto es consistente con que Traefik haya abierto el circuito del router.
+5. Iniciar Persistence: `docker compose start persistence`.
+6. Se observó que liveness/readiness seguían devolviendo 503 luego de 12 segundos y ambas volvieron a 200 tras otros 12 segundos.
+7. Confirmar el estado de los contenedores con `docker compose ps`.
 
-- Clase `CircuitBreaker` con estados CLOSED/OPEN/HALF_OPEN
-- Umbral: 5 fallos consecutivos → se abre
-- Recuperación: 30s, luego HALF_OPEN con 3 llamadas de prueba
-- Por instancia de cliente (independiente para Extractor y Persistence)
+**Resultado:** se observó apertura y recuperación del circuito. El tiempo medido fue aproximado y no representa un SLA ni una medición aislada del parámetro `fallbackDuration`.
 
-## Bulkhead
+## Prueba de Bulkhead
 
-**Estado:** Implementado en `app/clients/base.py`, no probado.
+Se utilizó el endpoint seguro de carga de documentos:
 
-- `asyncio.Semaphore(max_concurrent)` por instancia de cliente
-- Orquestador → Extractor: `max_concurrent=10`
-- Orquestador → Persistence: `max_concurrent=8`
+`POST https://universidad.localhost/api/v1/documents/upload`
 
-## Pruebas no ejecutadas
+Se enviaron 12 solicitudes concurrentes mediante PowerShell Jobs, usando copias locales del mismo PDF. Las copias tenían nombres distintos, pero el contenido binario era idéntico y, por tanto, compartían checksum.
 
-| Prueba | Estado | Motivo |
-|--------|--------|--------|
-| Retry con fallos transitorios | ❌ No ejecutado | Requiere simular fallos de red |
-| Circuit breaker con errores controlados | ❌ No ejecutado | Requiere forzar errores 5xx |
-| Bulkhead con solicitudes concurrentes | ❌ No ejecutado | Requiere saturación intencional |
-| Retiro de instancias unhealthy | ❌ No ejecutado | Requiere detener instancia |
-| Recuperación de instancias | ❌ No ejecutado | Requiere reiniciar instancia |
+Resultado observado:
+
+- 10 solicitudes llegaron a la aplicación y respondieron `409 duplicate_document`; el cuerpo indicó que el checksum ya existía.
+- 2 solicitudes fueron rechazadas por el middleware con `429` y el mensaje `max connections reached: 10`.
+- Los rechazos ocurrieron en aproximadamente 0,10 segundos.
+
+El 409 no es un rechazo del Bulkhead: confirma que la solicitud superó el middleware y llegó a la lógica de duplicados. La evidencia del límite es el rechazo de las solicitudes 11 y 12 con el mensaje explícito de máximo 10 conexiones.
+
+## Prueba de Retry
+
+Configuración declarada en Consul para el router de Orchestrator: dos intentos y un intervalo inicial de 100 ms.
+
+Se realizaron dos pruebas controladas desconectando brevemente el contenedor `orchestrator` de la red compartida y reconectándolo con su IP original. En ambas, el GET a `/api/v1/control/health/live` terminó en HTTP 200 y el contenedor quedó healthy.
+
+**Limitación:** el procedimiento usó una reconexión programada en paralelo y no guardó marcas temporales del instante exacto de envío de la petición frente al instante de reconexión. Por eso no se puede descartar que la petición haya llegado después de la reconexión. El resultado es compatible con Retry, pero la ejecución funcional queda **inconclusa**.
+
+Para cerrar esta validación se necesita una prueba instrumentada que registre el momento del fallo, los intentos del middleware y la respuesta final (por ejemplo, logs DEBUG/observabilidad de Traefik o un backend de prueba que registre cada llegada). No se debe afirmar que Retry fue probado hasta contar con esa evidencia.
+
+## Recomendaciones y límites
+
+- No usar un 409 de duplicado como evidencia de Retry o de rechazo del Bulkhead.
+- No usar una respuesta 503 normal de readiness como evidencia aislada de Circuit Breaker; en esta prueba, la respuesta 503 adicional de liveness fue la señal que indicó que Traefik estaba bloqueando el router.
+- El Retry de Traefik y los reintentos de los clientes internos de Orchestrator son mecanismos distintos.
+- Los reintentos de solicitudes POST pueden repetir una operación si el backend alcanzó a procesarla antes de un fallo de red. Evitar pruebas con operaciones no idempotentes salvo que el escenario esté diseñado para ello.
+- No se probó balanceo entre varias réplicas ni retirada/reincorporación de instancias backend en esta sesión.
