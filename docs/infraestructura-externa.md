@@ -41,7 +41,7 @@ La configuración de los middlewares está incluida en los tags entregados por C
 
 MongoDB se ejecuta en un Compose externo, unido a la red compartida y con volumen persistente. Su healthcheck realiza un ping autenticado. Persistence recibe la URI mediante `MONGODB_URI`; no se versionan credenciales.
 
-La configuración actual utiliza el usuario de inicialización de MongoDB. Como mejora de seguridad, se recomienda un usuario específico de aplicación con permisos mínimos. Los backups deben programarse y su restauración debe probarse; no se afirma que exista una restauración validada hasta ejecutar esa prueba.
+La configuración actual utiliza el usuario de inicialización de MongoDB. Como mejora de seguridad, se recomienda un usuario específico de aplicación con permisos mínimos. La política de backup/restauración de MongoDB queda explícitamente fuera del alcance de este issue.
 
 ## Redis / Dragonfly
 
@@ -67,12 +67,11 @@ No se despliega Redis ni Dragonfly. La evaluación de Extractor concluyó que la
 - Circuit Breaker: se observó bloqueo temporal del router (503 también en liveness) y recuperación posterior a 200 tras restaurar Persistence.
 - Bulkhead: de 12 solicitudes concurrentes, 10 llegaron a la aplicación y 2 fueron rechazadas con HTTP 429 y el mensaje `max connections reached: 10`.
 - Retry: se realizaron dos desconexiones breves de Orchestrator. Las peticiones terminaron en HTTP 200, pero no se registró con precisión el momento de envío respecto de la reconexión; por tanto, el funcionamiento del reintento no quedó demostrado de forma concluyente.
+- Balanceo: con dos réplicas healthy de Orchestrator, se enviaron 30 GET independientes con identificadores únicos. Las 30 respondieron HTTP 200 y los logs mostraron 15 solicitudes atendidas por cada instancia. Al reducir a una réplica, la API pública siguió respondiendo HTTP 200.
 
-Los pasos, comandos y resultados de las pruebas de resiliencia están en [pruebas/resiliencia.md](pruebas/resiliencia.md).
+Los pasos, comandos y resultados de las pruebas de routing y resiliencia están en [pruebas/routing.md](pruebas/routing.md) y [pruebas/resiliencia.md](pruebas/resiliencia.md).
 
 ## Verificaciones pendientes
 
 - Prueba concluyente de Retry con registro de los intentos del middleware y marcas temporales.
-- Balanceo de carga entre múltiples réplicas.
-- Retirada y reincorporación de instancias backend unhealthy.
-- Prueba de restauración de backups de MongoDB.
+- Exclusión automática de una instancia cuyo healthcheck pase a estado crítico mientras el contenedor permanece en ejecución.
