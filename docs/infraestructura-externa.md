@@ -24,6 +24,8 @@ Traefik utiliza Consul Catalog como proveedor de servicios, con `watch: true`, `
 
 Cada servicio se registra al iniciar mediante `entrypoint-consul.sh`, con nombre, ID de instancia, dirección, puerto, tags de Traefik e intervalo de chequeo. Consul y Traefik consideran saludables las instancias cuyo check está `passing`.
 
+Para Extractor, el router interno de Traefik debe enrutar tanto `PathPrefix(`/api/v1/extract`)` como `Path(`/health`)`, usando el servicio interno en el puerto 80. Incluir `/health` permite que Orchestrator consulte el healthcheck de Extractor a través de Traefik; si esa ruta no está contemplada, la consulta devuelve 404 y readiness de Orchestrator puede responder 503 aunque Extractor esté saludable.
+
 **Distinción importante:** para Orchestrator, Consul y el healthcheck de Docker utilizan liveness. El endpoint `/api/v1/control/health/ready` sigue disponible para comprobar también Extractor y Persistence; puede devolver 503 si una dependencia no está disponible, sin que eso implique que el proceso Orchestrator esté caído.
 
 Los tokens ACL y las credenciales se proporcionan mediante variables de entorno/archivos locales no versionados. No incluir valores secretos en el repositorio. El datacenter configurado en Consul es `dc1`.
@@ -67,11 +69,14 @@ No se despliega Redis ni Dragonfly. La evaluación de Extractor concluyó que la
 - Circuit Breaker: se observó bloqueo temporal del router (503 también en liveness) y recuperación posterior a 200 tras restaurar Persistence.
 - Bulkhead: de 12 solicitudes concurrentes, 10 llegaron a la aplicación y 2 fueron rechazadas con HTTP 429 y el mensaje `max connections reached: 10`.
 - Retry: se realizaron dos desconexiones breves de Orchestrator. Las peticiones terminaron en HTTP 200, pero no se registró con precisión el momento de envío respecto de la reconexión; por tanto, el funcionamiento del reintento no quedó demostrado de forma concluyente.
-- Balanceo: con dos réplicas healthy de Orchestrator, se enviaron 30 GET independientes con identificadores únicos. Las 30 respondieron HTTP 200 y los logs mostraron 15 solicitudes atendidas por cada instancia. Al reducir a una réplica, la API pública siguió respondiendo HTTP 200.
+- Balanceo de Orchestrator: con dos réplicas healthy, se enviaron 30 GET independientes con identificadores únicos. Las 30 respondieron HTTP 200 y los logs mostraron 15 solicitudes atendidas por cada instancia.
+- Balanceo de Extractor: con cinco réplicas, se enviaron 30 POST a través de Traefik; las 30 respondieron HTTP 200 y los logs mostraron 6 solicitudes atendidas por cada instancia.
+- Retirada de Extractor unhealthy: se pausó una de las cinco réplicas. Consul marcó su check HTTP como `critical` por timeout; durante la pausa, 10/10 solicitudes POST a través de Traefik respondieron HTTP 200.
+- Recuperación de Extractor: después de reanudar el contenedor, el check de Consul volvió a `passing` para las cinco instancias.
 
 Los pasos, comandos y resultados de las pruebas de routing y resiliencia están en [pruebas/routing.md](pruebas/routing.md) y [pruebas/resiliencia.md](pruebas/resiliencia.md).
 
 ## Verificaciones pendientes
 
 - Prueba concluyente de Retry con registro de los intentos del middleware y marcas temporales.
-- Exclusión automática de una instancia cuyo healthcheck pase a estado crítico mientras el contenedor permanece en ejecución.
+- Confirmar reproducibilidad integral de los Compose externos y alineación final de todos los Compose de aplicación.
