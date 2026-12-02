@@ -19,7 +19,10 @@
 | Circuit Breaker | **Validado** | Durante la caída de Persistence, readiness devolvió 503. Después de 8 consultas, también liveness recibió 503 a través de Traefik, consistente con el circuito abierto. Tras recuperar Persistence, las respuestas siguieron en 503 a los 12 s y volvieron a 200 luego de otros 12 s. |
 | Bulkhead | **Validado** | En 12 solicitudes concurrentes, 10 atravesaron el límite y llegaron a la aplicación (que respondió 409 por checksum duplicado); las otras 2 fueron rechazadas con 429 y el mensaje `max connections reached: 10`. |
 | Retry | **Inconcluso** | Durante dos intentos de desconexión breve de Orchestrator, el GET de liveness terminó en 200 y el contenedor quedó healthy. No se registró con precisión si la petición salió mientras el backend estaba desconectado ni si Traefik ejecutó un reintento. El 200 no prueba por sí solo el funcionamiento de Retry. |
-| Balanceo de carga | **Validado** | Con dos réplicas healthy, 30 GET independientes con `X-Request-ID` únicos respondieron HTTP 200. Los logs registraron 15 solicitudes en `orchestrator-1` y 15 en `orchestrator-2`. Tras reducir a una réplica, el endpoint público de readiness respondió HTTP 200. |
+| Balanceo de Orchestrator | **Validado** | Con dos réplicas healthy, 30 GET independientes con `X-Request-ID` únicos respondieron HTTP 200. Los logs registraron 15 solicitudes en `orchestrator-1` y 15 en `orchestrator-2`. |
+| Balanceo de Extractor | **Validado** | Con cinco réplicas, 30 POST a través de Traefik respondieron HTTP 200 y los logs registraron 6 solicitudes por instancia. |
+| Retirada de Extractor unhealthy | **Validado** | Se pausó `extractor-3`. Consul marcó su check HTTP como `critical` por timeout. Mientras tanto, 10/10 POST a través de Traefik respondieron HTTP 200. |
+| Recuperación de Extractor | **Validado** | Después de reanudar el contenedor, el check de Consul volvió a `passing`. |
 
 ## Prueba de Circuit Breaker
 
@@ -59,10 +62,27 @@ Se realizaron dos pruebas controladas desconectando brevemente el contenedor `or
 
 Para cerrar esta validación se necesita una prueba instrumentada que registre el momento del fallo, los intentos del middleware y la respuesta final (por ejemplo, logs DEBUG/observabilidad de Traefik o un backend de prueba que registre cada llegada). No se debe afirmar que Retry fue probado hasta contar con esa evidencia.
 
+## Prueba de retirada y recuperación automática de Extractor
+
+Se ejecutaron cinco réplicas de Extractor. Se identificó el contenedor `pdf-extractortext-microservice-extractor-3` y se pausó temporalmente con `docker pause`, manteniéndolo registrado en Consul pero sin capacidad de responder al healthcheck HTTP.
+
+Después de 15 segundos, Consul informó:
+
+- Check de agente `serfHealth`: `passing`.
+- Check de servicio `service:extractor-aab7f3377c4c`: `critical`.
+- Salida del check: timeout al consultar `http://172.18.0.7:80/health`.
+
+Con la instancia en estado crítico se enviaron 10 solicitudes POST concurrentes a `http://traefik:8080/api/v1/extract`. **Las 10 respondieron HTTP 200.** Esto demuestra que el tráfico siguió siendo atendido por las otras cuatro instancias saludables y que Traefik no dirigió solicitudes a la instancia no disponible.
+
+Finalmente se ejecutó `docker unpause`. Tras 12 segundos, Consul mostró nuevamente los cinco checks de servicio en estado `passing`, incluida la instancia reanudada.
+
+La configuración de Traefik Consul Catalog usa `strictChecks: [passing]`, por lo que las instancias con checks críticos quedan fuera de los backends elegibles.
+
 ## Recomendaciones y límites
 
 - No usar un 409 de duplicado como evidencia de Retry o de rechazo del Bulkhead.
 - No usar una respuesta 503 normal de readiness como evidencia aislada de Circuit Breaker; en esta prueba, la respuesta 503 adicional de liveness fue la señal que indicó que Traefik estaba bloqueando el router.
 - El Retry de Traefik y los reintentos de los clientes internos de Orchestrator son mecanismos distintos.
 - Los reintentos de solicitudes POST pueden repetir una operación si el backend alcanzó a procesarla antes de un fallo de red. Evitar pruebas con operaciones no idempotentes salvo que el escenario esté diseñado para ello.
-- El balanceo de carga entre dos réplicas quedó validado; la exclusión automática de una instancia unhealthy y la validación concluyente de Retry permanecen pendientes.
+- El balanceo de carga de Orchestrator y Extractor, así como la retirada y reincorporación automática de Extractor unhealthy, quedaron validados.
+- Retry continúa inconcluso y requiere instrumentación adicional.
